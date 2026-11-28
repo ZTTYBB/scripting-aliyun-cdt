@@ -257,7 +257,7 @@ function AccountWidgetPanel({ item, compact = false }: { item: AccountWidgetItem
   const data = item.data
   if (!data) {
     return (
-      <VStack alignment="leading" spacing={4} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
+      <VStack alignment="leading" spacing={4} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" border={{ style: "rgba(142, 142, 147, 0.38)", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
         <HStack alignment="center" spacing={4}><Circle fill="systemRed" frame={{ width: 5, height: 5 }} /><Text font="caption2" bold lineLimit={1}>{item.name}</Text><Spacer /><Text font={8} foregroundStyle="systemRed">失败</Text></HStack>
         {!compact && <Text font={8} foregroundStyle="secondaryLabel" lineLimit={1}>{item.error || "检查网络与权限"}</Text>}
       </VStack>
@@ -265,7 +265,7 @@ function AccountWidgetPanel({ item, compact = false }: { item: AccountWidgetItem
   }
   const tint = riskColor(data, item.stale)
   return (
-    <VStack alignment="leading" spacing={compact ? 3 : 5} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
+    <VStack alignment="leading" spacing={compact ? 3 : 5} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" border={{ style: "rgba(142, 142, 147, 0.38)", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
       <HStack alignment="center" spacing={4}>
         <Circle fill={item.stale ? "secondaryLabel" : statusMeta(data.ecs.status).color} frame={{ width: 5, height: 5 }} />
         <Text font="caption2" bold lineLimit={1}>{item.name}</Text>
