@@ -2932,30 +2932,32 @@ function AppDashboard() {
     : snapshot.cutoffRemainingGB <= 0 ? "systemRed"
       : snapshot.cutoffRemainingGB <= 15 ? "systemOrange" : "systemGreen"
   const formattedUpdate = lastUpdated ? new Date(lastUpdated).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "尚未同步"
+  const knownDailyUsage = snapshot?.dailyUsage.filter(point => point.valueGB !== null) ?? []
+  const sampledSevenDayGB = knownDailyUsage.reduce((sum, point) => sum + (point.valueGB ?? 0), 0)
+  const todayUsageGB = snapshot?.dailyUsage[snapshot.dailyUsage.length - 1]?.valueGB ?? null
 
   return (
     <TabView selection={selection}>
       <Tab title="概览" systemImage="square.grid.2x2.fill" value={0}>
         <ScrollView background="systemGroupedBackground" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
-          <VStack alignment="leading" spacing={12} padding={{ horizontal: 16, top: 12, bottom: 28 }}>
-            <HStack alignment="center" spacing={10}>
-              <VStack alignment="leading" spacing={2}>
+          <VStack alignment="leading" spacing={10} padding={{ horizontal: 16, top: 12, bottom: 22 }}>
+            <VStack alignment="leading" spacing={6}>
+              <HStack alignment="center" spacing={8}>
                 <Text font="largeTitle" bold>概览</Text>
-                <Text font="caption1" foregroundStyle="secondaryLabel">{snapshotStale ? "缓存 · " : ""}{formattedUpdate}{loading ? " · 正在同步" : snapshot ? " · 只读监控" : " · 等待数据"}</Text>
-              </VStack>
-              <Spacer />
-              <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
-                <HStack spacing={6} padding={{ horizontal: 11, vertical: 8 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "capsule" }} alignment="center">
-                  <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={13} foregroundStyle="systemBlue" />
-                  <VStack alignment="leading" spacing={1}>
-                    <Text font="caption1" bold foregroundStyle="label" lineLimit={1}>{accountDisplayName(config, Math.max(0, accounts.findIndex(item => item.id === config.id)))}</Text>
-                    <Text font={9} foregroundStyle="secondaryLabel">{siteLabel(config.site)}</Text>
-                  </VStack>
-                  <Image systemName="chevron.down" font={9} foregroundStyle="secondaryLabel" />
-                </HStack>
-              </Button>
-              <Button title={loading ? "同步中" : "刷新"} systemImage="arrow.clockwise" disabled={loading || !isConfigReady(config)} action={() => void loadCore(config)} />
-            </HStack>
+                <Spacer />
+                <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
+                  <HStack spacing={5} padding={{ horizontal: 10, vertical: 7 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "capsule" }} alignment="center">
+                    <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={12} foregroundStyle="systemBlue" />
+                    <Text font="caption1" bold foregroundStyle="label" lineLimit={1} minScaleFactor={0.75} frame={{ maxWidth: 82 }}>{accountDisplayName(config, Math.max(0, accounts.findIndex(item => item.id === config.id)))}</Text>
+                    <Image systemName="chevron.down" font={8} foregroundStyle="secondaryLabel" />
+                  </HStack>
+                </Button>
+                <Button title="刷新" systemImage="arrow.clockwise" disabled={loading || !isConfigReady(config)} action={() => void loadCore(config)} />
+              </HStack>
+              <Text font="caption1" foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.8}>
+                {snapshotStale ? "缓存 · " : ""}{formattedUpdate} · {siteLabel(config.site)}{loading ? " · 正在同步" : snapshot ? " · 只读监控" : " · 等待数据"}
+              </Text>
+            </VStack>
 
             {error && <Text font="caption1" foregroundStyle="systemRed">{error}</Text>}
 
@@ -3003,14 +3005,24 @@ function AppDashboard() {
               <Text font="caption1" foregroundStyle="secondaryLabel">{config.regionId}</Text>
             </HStack>
             <VStack spacing={0} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-              <HStack padding={14} spacing={12} alignment="center">
-                <Image systemName="server.rack" font={20} foregroundStyle="systemBlue" />
-                <VStack alignment="leading" spacing={3}>
-                  <Text font="subheadline" bold>{config.ecsInstanceId || "未配置实例"}</Text>
-                  <Text font="caption1" foregroundStyle={statusColor}>{statusText}{snapshot?.ecs.stoppedMode ? ` · ${snapshot.ecs.stoppedMode}` : ""}</Text>
+              <HStack padding={{ horizontal: 14, vertical: 11 }} spacing={10} alignment="center">
+                <Image systemName="server.rack" font={19} foregroundStyle="systemBlue" />
+                <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption1" bold foregroundStyle="label">ECS 实例</Text>
+                  <Text font="caption1" monospacedDigit foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.65} frame={{ maxWidth: Infinity }}>{config.ecsInstanceId || "未配置实例"}</Text>
                 </VStack>
-                <Spacer />
-                <Text font="caption1" foregroundStyle="secondaryLabel">{snapshot?.ecs.publicIp ?? "无公网 IP"}</Text>
+                <HStack spacing={5} padding={{ horizontal: 9, vertical: 6 }} background="secondarySystemGroupedBackground" clipShape={{ type: "capsule" }} alignment="center">
+                  <Circle fill={statusColor} frame={{ width: 6, height: 6 }} />
+                  <Text font="caption1" bold foregroundStyle={statusColor} lineLimit={1}>{statusText}</Text>
+                </HStack>
+              </HStack>
+              <Divider padding={{ leading: 52 }} />
+              <HStack padding={{ horizontal: 14, vertical: 8 }} spacing={10} alignment="center">
+                <Image systemName="network" font={16} foregroundStyle="secondaryLabel" />
+                <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">公网 IP</Text>
+                  <Text font="subheadline" monospacedDigit foregroundStyle="label" lineLimit={1} minScaleFactor={0.6} frame={{ maxWidth: Infinity }}>{snapshot?.ecs.publicIp ?? "未绑定"}</Text>
+                </VStack>
                 {snapshot?.ecs.publicIp && <Button title="复制" systemImage="doc.on.doc" action={() => void copyIp()} />}
               </HStack>
             </VStack>
@@ -3036,6 +3048,18 @@ function AppDashboard() {
               <Text font="caption2" foregroundStyle="secondaryLabel">快照估算</Text>
             </HStack>
             <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+              <HStack alignment="center" spacing={0}>
+                <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">今日估算</Text>
+                  <Text font="title3" bold monospacedDigit foregroundStyle={todayUsageGB === null ? "secondaryLabel" : "label"}>{todayUsageGB?.toFixed(1) ?? "--"} GB</Text>
+                </VStack>
+                <Divider frame={{ height: 32 }} />
+                <VStack alignment="trailing" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">近 7 日 · 已采样 {knownDailyUsage.length}/7 天</Text>
+                  <Text font="title3" bold monospacedDigit foregroundStyle="label">{sampledSevenDayGB.toFixed(1)} GB</Text>
+                </VStack>
+              </HStack>
+              <Divider />
               {snapshot ? <DailyTrafficChart points={snapshot.dailyUsage} /> : <Text font="caption1" foregroundStyle="secondaryLabel">同步后显示近 7 日流量。</Text>}
             </VStack>
             <Text font="caption2" foregroundStyle="secondaryLabel">手机端只读监控。VPS 熔断由远端脚本负责；未知日期不按零流量绘制。</Text>
@@ -3045,7 +3069,7 @@ function AppDashboard() {
 
       <Tab title="费用" systemImage="creditcard.fill" value={1}>
         <ScrollView background="systemGroupedBackground" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
-          <VStack alignment="leading" spacing={12} padding={{ horizontal: 16, top: 12, bottom: 28 }}>
+          <VStack alignment="leading" spacing={10} padding={{ horizontal: 16, top: 12, bottom: 22 }}>
             <HStack alignment="center">
               <VStack alignment="leading" spacing={2}>
                 <Text font="largeTitle" bold>费用</Text>

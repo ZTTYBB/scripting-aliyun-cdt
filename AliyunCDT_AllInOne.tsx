@@ -1405,28 +1405,30 @@ function AppDashboard() {
   const trafficStatus = !snapshot ? "\u7B49\u5F85\u6570\u636E" : snapshot.cutoffRemainingGB <= 0 ? "\u5DF2\u8D85\u51FA\u53C2\u8003\u7EBF" : snapshot.cutoffRemainingGB <= 15 ? "\u4E34\u8FD1\u53C2\u8003\u7EBF" : "\u9884\u7B97\u5145\u8DB3";
   const trafficColor = !snapshot ? "secondaryLabel" : snapshot.cutoffRemainingGB <= 0 ? "systemRed" : snapshot.cutoffRemainingGB <= 15 ? "systemOrange" : "systemGreen";
   const formattedUpdate = lastUpdated ? new Date(lastUpdated).toLocaleString([], { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "\u5C1A\u672A\u540C\u6B65";
+  const knownDailyUsage = snapshot?.dailyUsage.filter((point) => point.valueGB !== null) ?? [];
+  const sampledSevenDayGB = knownDailyUsage.reduce((sum, point) => sum + (point.valueGB ?? 0), 0);
+  const todayUsageGB = snapshot?.dailyUsage[snapshot.dailyUsage.length - 1]?.valueGB ?? null;
   return <TabView selection={selection}>
       <Tab title="概览" systemImage="square.grid.2x2.fill" value={0}>
         <ScrollView background="systemGroupedBackground" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
-          <VStack alignment="leading" spacing={12} padding={{ horizontal: 16, top: 12, bottom: 28 }}>
-            <HStack alignment="center" spacing={10}>
-              <VStack alignment="leading" spacing={2}>
+          <VStack alignment="leading" spacing={10} padding={{ horizontal: 16, top: 12, bottom: 22 }}>
+            <VStack alignment="leading" spacing={6}>
+              <HStack alignment="center" spacing={8}>
                 <Text font="largeTitle" bold>概览</Text>
-                <Text font="caption1" foregroundStyle="secondaryLabel">{snapshotStale ? "\u7F13\u5B58 \xB7 " : ""}{formattedUpdate}{loading ? " \xB7 \u6B63\u5728\u540C\u6B65" : snapshot ? " \xB7 \u53EA\u8BFB\u76D1\u63A7" : " \xB7 \u7B49\u5F85\u6570\u636E"}</Text>
-              </VStack>
-              <Spacer />
-              <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
-                <HStack spacing={6} padding={{ horizontal: 11, vertical: 8 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "capsule" }} alignment="center">
-                  <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={13} foregroundStyle="systemBlue" />
-                  <VStack alignment="leading" spacing={1}>
-                    <Text font="caption1" bold foregroundStyle="label" lineLimit={1}>{accountDisplayName(config, Math.max(0, accounts.findIndex((item) => item.id === config.id)))}</Text>
-                    <Text font={9} foregroundStyle="secondaryLabel">{siteLabel(config.site)}</Text>
-                  </VStack>
-                  <Image systemName="chevron.down" font={9} foregroundStyle="secondaryLabel" />
-                </HStack>
-              </Button>
-              <Button title={loading ? "\u540C\u6B65\u4E2D" : "\u5237\u65B0"} systemImage="arrow.clockwise" disabled={loading || !isConfigReady(config)} action={() => void loadCore(config)} />
-            </HStack>
+                <Spacer />
+                <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
+                  <HStack spacing={5} padding={{ horizontal: 10, vertical: 7 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "capsule" }} alignment="center">
+                    <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={12} foregroundStyle="systemBlue" />
+                    <Text font="caption1" bold foregroundStyle="label" lineLimit={1} minScaleFactor={0.75} frame={{ maxWidth: 82 }}>{accountDisplayName(config, Math.max(0, accounts.findIndex((item) => item.id === config.id)))}</Text>
+                    <Image systemName="chevron.down" font={8} foregroundStyle="secondaryLabel" />
+                  </HStack>
+                </Button>
+                <Button title="刷新" systemImage="arrow.clockwise" disabled={loading || !isConfigReady(config)} action={() => void loadCore(config)} />
+              </HStack>
+              <Text font="caption1" foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.8}>
+                {snapshotStale ? "\u7F13\u5B58 \xB7 " : ""}{formattedUpdate} · {siteLabel(config.site)}{loading ? " \xB7 \u6B63\u5728\u540C\u6B65" : snapshot ? " \xB7 \u53EA\u8BFB\u76D1\u63A7" : " \xB7 \u7B49\u5F85\u6570\u636E"}
+              </Text>
+            </VStack>
 
             {error && <Text font="caption1" foregroundStyle="systemRed">{error}</Text>}
 
@@ -1474,14 +1476,24 @@ function AppDashboard() {
               <Text font="caption1" foregroundStyle="secondaryLabel">{config.regionId}</Text>
             </HStack>
             <VStack spacing={0} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-              <HStack padding={14} spacing={12} alignment="center">
-                <Image systemName="server.rack" font={20} foregroundStyle="systemBlue" />
-                <VStack alignment="leading" spacing={3}>
-                  <Text font="subheadline" bold>{config.ecsInstanceId || "\u672A\u914D\u7F6E\u5B9E\u4F8B"}</Text>
-                  <Text font="caption1" foregroundStyle={statusColor}>{statusText}{snapshot?.ecs.stoppedMode ? ` \xB7 ${snapshot.ecs.stoppedMode}` : ""}</Text>
+              <HStack padding={{ horizontal: 14, vertical: 11 }} spacing={10} alignment="center">
+                <Image systemName="server.rack" font={19} foregroundStyle="systemBlue" />
+                <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption1" bold foregroundStyle="label">ECS 实例</Text>
+                  <Text font="caption1" monospacedDigit foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.65} frame={{ maxWidth: Infinity }}>{config.ecsInstanceId || "\u672A\u914D\u7F6E\u5B9E\u4F8B"}</Text>
                 </VStack>
-                <Spacer />
-                <Text font="caption1" foregroundStyle="secondaryLabel">{snapshot?.ecs.publicIp ?? "\u65E0\u516C\u7F51 IP"}</Text>
+                <HStack spacing={5} padding={{ horizontal: 9, vertical: 6 }} background="secondarySystemGroupedBackground" clipShape={{ type: "capsule" }} alignment="center">
+                  <Circle fill={statusColor} frame={{ width: 6, height: 6 }} />
+                  <Text font="caption1" bold foregroundStyle={statusColor} lineLimit={1}>{statusText}</Text>
+                </HStack>
+              </HStack>
+              <Divider padding={{ leading: 52 }} />
+              <HStack padding={{ horizontal: 14, vertical: 8 }} spacing={10} alignment="center">
+                <Image systemName="network" font={16} foregroundStyle="secondaryLabel" />
+                <VStack alignment="leading" spacing={2} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">公网 IP</Text>
+                  <Text font="subheadline" monospacedDigit foregroundStyle="label" lineLimit={1} minScaleFactor={0.6} frame={{ maxWidth: Infinity }}>{snapshot?.ecs.publicIp ?? "\u672A\u7ED1\u5B9A"}</Text>
+                </VStack>
                 {snapshot?.ecs.publicIp && <Button title="复制" systemImage="doc.on.doc" action={() => void copyIp()} />}
               </HStack>
             </VStack>
@@ -1507,6 +1519,18 @@ function AppDashboard() {
               <Text font="caption2" foregroundStyle="secondaryLabel">快照估算</Text>
             </HStack>
             <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+              <HStack alignment="center" spacing={0}>
+                <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">今日估算</Text>
+                  <Text font="title3" bold monospacedDigit foregroundStyle={todayUsageGB === null ? "secondaryLabel" : "label"}>{todayUsageGB?.toFixed(1) ?? "--"} GB</Text>
+                </VStack>
+                <Divider frame={{ height: 32 }} />
+                <VStack alignment="trailing" spacing={3} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">近 7 日 · 已采样 {knownDailyUsage.length}/7 天</Text>
+                  <Text font="title3" bold monospacedDigit foregroundStyle="label">{sampledSevenDayGB.toFixed(1)} GB</Text>
+                </VStack>
+              </HStack>
+              <Divider />
               {snapshot ? <DailyTrafficChart points={snapshot.dailyUsage} /> : <Text font="caption1" foregroundStyle="secondaryLabel">同步后显示近 7 日流量。</Text>}
             </VStack>
             <Text font="caption2" foregroundStyle="secondaryLabel">手机端只读监控。VPS 熔断由远端脚本负责；未知日期不按零流量绘制。</Text>
@@ -1516,7 +1540,7 @@ function AppDashboard() {
 
       <Tab title="费用" systemImage="creditcard.fill" value={1}>
         <ScrollView background="systemGroupedBackground" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
-          <VStack alignment="leading" spacing={12} padding={{ horizontal: 16, top: 12, bottom: 28 }}>
+          <VStack alignment="leading" spacing={10} padding={{ horizontal: 16, top: 12, bottom: 22 }}>
             <HStack alignment="center">
               <VStack alignment="leading" spacing={2}>
                 <Text font="largeTitle" bold>费用</Text>
