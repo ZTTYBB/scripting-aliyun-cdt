@@ -1,12 +1,12 @@
 # 阿里云 CDT 流量监控与 ECS 账单看板 (Scripting iOS)
 
-[![Version](https://img.shields.io/badge/version-1.7.0-blue.svg)](https://github.com/ZTTYBB/scripting-aliyun-cdt)
+[![Version](https://img.shields.io/badge/version-1.8.0-blue.svg)](https://github.com/ZTTYBB/scripting-aliyun-cdt)
 [![Platform](https://img.shields.io/badge/platform-iOS%2018%2B-lightgrey.svg)](https://apps.apple.com/app/scripting/id1575361494)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 专为 iOS **Scripting** 打造的阿里云 CDT 流量、ECS 状态与 BSS 账单看板，采用原生 TypeScript + TSX 构建，支持 iOS 18+ 原生标签页，以及桌面和锁屏小组件。
 
-> 💡 **v1.7.0 原生看板架构**：手机端采用三标签原生 `TabView`，首页先读取 CDT 流量与 ECS 状态，费用页按需读取余额和账单；小号、中号、大号与锁屏组件共用带配置隔离的本地快照。手机端始终只读，保活与熔断由 VPS 独立负责。
+> 💡 **v1.8.0 原生看板架构**：手机端采用三标签原生 `TabView`，首页先读取 CDT 流量与 ECS 状态，费用页按需读取余额和账单；支持中国站/国际站多个账号及单账号切换，小组件也可按 Parameter 固定账号或显示汇总。首页趋势和各尺寸组件共用带账户隔离的本地采样历史。手机端始终只读，保活与熔断由 VPS 独立负责。
 
 ---
 
@@ -47,6 +47,15 @@
 * **ECS 实例 ID**：需要监控的实例编号（如 `i-xxxxxxxx`）。
 * **月流量额度**：默认为 `200` GB。
 * **VPS 参考线**：默认为 `195` GB，只用于手机告警和每日预算显示，不会控制 ECS。
+
+### 3. 管理两个站点账号
+- 在概览标题旁轻点账号胶囊，可切换账号或选择“添加账号”。
+- 每个账号独立保存名称、AccessKey、地域、实例和预算；站点切换会载入目标站点已保存的资料，未保存草稿会暂存在当前设置页。
+- 国际站账号的余额与账单请求走新加坡 BSS endpoint；CDT 与 ECS 仍按各自服务地域请求。
+- 账号可在设置页删除；删除仅清理本机 profile，不会影响云端资源。
+
+### 4. 固定小组件账号
+编辑桌面/锁屏小组件的 `Parameter`：留空跟随 App 当前账号；输入 `国内`、`国外`、账号名称或 `1`/`2` 固定一个账号；输入 `全部` 显示多账号汇总。小组件不请求 BSS 账单。
 
 ---
 

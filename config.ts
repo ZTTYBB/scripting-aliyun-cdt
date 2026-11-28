@@ -1,5 +1,5 @@
 /** 共享配置。旧版配置自动迁移，手机端始终只读。 */
-export const APP_VERSION = "1.7.0"
+export const APP_VERSION = "1.8.0"
 
 export interface AppConfig {
   accessKeyId: string
@@ -9,6 +9,9 @@ export interface AppConfig {
   trafficThresholdGB: number
   vpsCutoffReferenceGB: number
   resetDayOfMonth: number
+  id?: string
+  name?: string
+  site?: "cn" | "intl"
 }
 
 export const DEFAULT_CONFIG: AppConfig = {
@@ -36,7 +39,10 @@ export function normalizeConfig(value: unknown): AppConfig {
     ecsInstanceId: text(saved.ecsInstanceId),
     trafficThresholdGB: limit,
     vpsCutoffReferenceGB: Number.isFinite(cutoff) && cutoff > 0 ? Math.min(cutoff, limit) : Math.min(195, limit),
-    resetDayOfMonth: 1
+    resetDayOfMonth: 1,
+    id: typeof saved.id === "string" && saved.id.trim() ? saved.id.trim() : undefined,
+    name: typeof saved.name === "string" ? saved.name.trim() : "",
+    site: saved.site === "intl" ? "intl" : "cn"
   }
 }
 

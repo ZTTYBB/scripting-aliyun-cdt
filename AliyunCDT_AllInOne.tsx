@@ -27,7 +27,10 @@ function normalizeConfig(value) {
     ecsInstanceId: text(saved.ecsInstanceId),
     trafficThresholdGB: limit,
     vpsCutoffReferenceGB: Number.isFinite(cutoff) && cutoff > 0 ? Math.min(cutoff, limit) : Math.min(195, limit),
-    resetDayOfMonth: 1
+    resetDayOfMonth: 1,
+    id: typeof saved.id === "string" && saved.id.trim() ? saved.id.trim() : void 0,
+    name: typeof saved.name === "string" ? saved.name.trim() : "",
+    site: saved.site === "intl" ? "intl" : "cn"
   };
 }
 function loadConfig() {
@@ -42,9 +45,6 @@ function saveConfig(config) {
   if (Storage.set(STORAGE_KEY, JSON.stringify(normalizeConfig(config))) === false) {
     throw new Error("\u672C\u5730\u914D\u7F6E\u4FDD\u5B58\u5931\u8D25");
   }
-}
-function isConfigured(config) {
-  return Boolean(config.accessKeyId && config.accessKeySecret && config.ecsInstanceId && config.regionId);
 }
 function validateConfig(config) {
   if (!config.accessKeyId.trim() || !config.accessKeySecret.trim()) return "\u8BF7\u586B\u5199 AccessKey ID \u548C Secret\u3002";
@@ -69,6 +69,140 @@ var init_config = __esm({
       resetDayOfMonth: 1
     };
     STORAGE_KEY = "aliyun_cdt_monitor_config";
+  }
+});
+
+// account_profiles.ts
+function runtimeStorage() {
+  return typeof Storage !== "undefined" ? Storage : void 0;
+}
+function parse(value) {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+function ready(value) {
+  if (!value || typeof value !== "object") return false;
+  const item = value;
+  return typeof item.accessKeyId === "string" && item.accessKeyId.trim() !== "" && typeof item.accessKeySecret === "string" && item.accessKeySecret.trim() !== "" && typeof item.ecsInstanceId === "string" && item.ecsInstanceId.trim() !== "";
+}
+function normalizeProfile(value, defaults, fallbackId) {
+  const merged = { ...defaults, ...value };
+  return {
+    ...merged,
+    id: typeof value.id === "string" && value.id.trim() ? value.id.trim() : fallbackId,
+    name: typeof value.name === "string" ? value.name.trim() : "",
+    site: value.site === "intl" ? "intl" : "cn"
+  };
+}
+function accountStorageId(config) {
+  const source = JSON.stringify([config.accessKeyId.trim(), config.regionId.trim(), config.ecsInstanceId.trim(), "account"]);
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+function scopedStorageKey(base, config) {
+  return `${base}_${accountStorageId(config)}`;
+}
+function bssEndpoint(config) {
+  return config.site === "intl" ? "business.ap-southeast-1.aliyuncs.com" : "business.aliyuncs.com";
+}
+function siteLabel(site) {
+  return site === "intl" ? "\u56FD\u9645\u7AD9" : "\u4E2D\u56FD\u7AD9";
+}
+function accountDisplayName(config, index = 0) {
+  const name = typeof config.name === "string" ? config.name.trim() : "";
+  if (name) return name;
+  if (config.site === "intl") return "\u56FD\u9645\u7AD9";
+  return index > 0 ? `\u8D26\u53F7 ${index + 1}` : "\u4E2D\u56FD\u7AD9";
+}
+function newAccountId(now = Date.now()) {
+  return `acct_${now.toString(36)}${Math.floor(Math.random() * 1679616).toString(36)}`;
+}
+function loadAccountProfiles(defaults) {
+  const storage = runtimeStorage();
+  const list = [];
+  let rawList = null;
+  let active = null;
+  try {
+    rawList = parse(storage?.get(ACCOUNTS_STORAGE_KEY));
+  } catch {
+  }
+  try {
+    active = parse(storage?.get(ACTIVE_CONFIG_STORAGE_KEY));
+  } catch {
+  }
+  if (Array.isArray(rawList)) {
+    rawList.forEach((value, index) => {
+      if (!ready(value)) return;
+      const profile = normalizeProfile(value, defaults, `acct_${index}`);
+      if (!list.some((item) => item.id === profile.id || accountStorageId(item) === accountStorageId(profile))) list.push(profile);
+    });
+  }
+  if (ready(active)) {
+    const profile = normalizeProfile(active, defaults, "default");
+    if (!list.some((item) => item.id === profile.id || accountStorageId(item) === accountStorageId(profile))) list.push(profile);
+  }
+  return list;
+}
+function saveAccountProfiles(list) {
+  const storage = runtimeStorage();
+  if (!storage || storage.set(ACCOUNTS_STORAGE_KEY, JSON.stringify(list)) === false) {
+    throw new Error("\u672C\u5730\u8D26\u6237\u5217\u8868\u4FDD\u5B58\u5931\u8D25");
+  }
+}
+function upsertAccountProfile(list, profile) {
+  const index = list.findIndex((item) => item.id === profile.id);
+  if (index < 0) return [...list, profile];
+  const next = list.slice();
+  next[index] = profile;
+  return next;
+}
+function removeAccountProfile(list, id) {
+  return list.filter((item) => item.id !== id);
+}
+function activateAccount(profile) {
+  runtimeStorage()?.set(ACTIVE_CONFIG_STORAGE_KEY, JSON.stringify(profile));
+}
+function selectWidgetAccounts(list, parameter, activeId) {
+  const raw = typeof parameter === "string" ? parameter.trim() : "";
+  const key = raw.toLowerCase();
+  if (list.length === 0) return { mode: "single", accounts: [] };
+  if (!key) return { mode: "single", accounts: [list.find((item) => item.id === activeId) ?? list[0]] };
+  if (ALL_WORDS.includes(key)) return list.length > 1 ? { mode: "all", accounts: list } : { mode: "single", accounts: [list[0]] };
+  const names = list.map((item, index) => accountDisplayName(item, index).toLowerCase());
+  const exact = names.indexOf(key);
+  if (exact >= 0) return { mode: "single", accounts: [list[exact]] };
+  if (/^\d+$/.test(key)) {
+    const position = Number(key);
+    if (position >= 1 && position <= list.length) return { mode: "single", accounts: [list[position - 1]] };
+  }
+  if (INTL_WORDS.includes(key)) {
+    const match = list.find((item) => item.site === "intl");
+    if (match) return { mode: "single", accounts: [match] };
+  }
+  if (CN_WORDS.includes(key)) {
+    const match = list.find((item) => item.site !== "intl");
+    if (match) return { mode: "single", accounts: [match] };
+  }
+  const partial = names.findIndex((name) => name.includes(key));
+  if (partial >= 0) return { mode: "single", accounts: [list[partial]] };
+  return { mode: "single", accounts: [], unmatched: raw };
+}
+var ACCOUNTS_STORAGE_KEY, ACTIVE_CONFIG_STORAGE_KEY, ALL_WORDS, INTL_WORDS, CN_WORDS;
+var init_account_profiles = __esm({
+  "account_profiles.ts"() {
+    ACCOUNTS_STORAGE_KEY = "aliyun_cdt_accounts_v1";
+    ACTIVE_CONFIG_STORAGE_KEY = "aliyun_cdt_monitor_config";
+    ALL_WORDS = ["\u5168\u90E8", "\u6240\u6709", "\u6C47\u603B", "all", "*"];
+    INTL_WORDS = ["\u56FD\u9645", "\u56FD\u9645\u7AD9", "\u56FD\u5916", "\u6D77\u5916", "intl", "international"];
+    CN_WORDS = ["\u56FD\u5185", "\u4E2D\u56FD", "\u4E2D\u56FD\u7AD9", "cn", "china"];
   }
 });
 
@@ -250,7 +384,7 @@ async function queryAccountBillPages(config, params) {
   let available = false;
   for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
     const result = await aliyunRequest({
-      domain: "business.aliyuncs.com",
+      domain: bssEndpoint(config),
       action: "QueryAccountBill",
       version: "2017-12-14",
       method: "POST",
@@ -274,6 +408,7 @@ var AliyunService;
 var init_aliyun = __esm({
   "aliyun.ts"() {
     init_config();
+    init_account_profiles();
     AliyunService = class {
       config;
       constructor(config = DEFAULT_CONFIG) {
@@ -354,7 +489,7 @@ var init_aliyun = __esm({
         try {
           const data = await aliyunRequest(
             {
-              domain: "business.aliyuncs.com",
+              domain: bssEndpoint(this.config),
               action: "QueryAccountBalance",
               version: "2017-12-14",
               method: "POST"
@@ -393,7 +528,7 @@ var init_aliyun = __esm({
           try {
             const overviewData = await aliyunRequest(
               {
-                domain: "business.aliyuncs.com",
+                domain: bssEndpoint(this.config),
                 action: "QueryBillOverview",
                 version: "2017-12-14",
                 method: "POST",
@@ -587,6 +722,7 @@ import {
 } from "scripting";
 
 // traffic_history.ts
+init_account_profiles();
 function localDateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
@@ -600,23 +736,44 @@ function configScope(config) {
   return (hash >>> 0).toString(36);
 }
 function trafficScope(config) {
-  return configScope({ ...config, ecsInstanceId: "" });
+  return configScope(config);
 }
-function loadTrafficHistory() {
+var TRAFFIC_HISTORY_KEY = "aliyun_cdt_daily_history_v2";
+function legacyTrafficScope(config) {
+  const source = `${config.accessKeyId.trim()}|cdt`;
+  let hash = 2166136261;
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+function loadTrafficHistory(config) {
   try {
-    const saved = Storage.get("aliyun_cdt_daily_history_v2");
-    const parsed = typeof saved === "string" ? JSON.parse(saved) : saved;
-    if (parsed?.version !== 1 || !Array.isArray(parsed.snapshots)) return null;
-    return parsed;
+    const scopedKey = scopedStorageKey(TRAFFIC_HISTORY_KEY, config);
+    const scoped = Storage.get(scopedKey);
+    const parsedScoped = typeof scoped === "string" ? JSON.parse(scoped) : scoped;
+    if (parsedScoped?.version === 1 && Array.isArray(parsedScoped.snapshots) && parsedScoped.scope === trafficScope(config)) {
+      return parsedScoped;
+    }
+    if (!config.id || config.id === "default") {
+      const legacy = Storage.get(TRAFFIC_HISTORY_KEY);
+      const parsedLegacy = typeof legacy === "string" ? JSON.parse(legacy) : legacy;
+      if (parsedLegacy?.version === 1 && Array.isArray(parsedLegacy.snapshots) && parsedLegacy.scope === legacyTrafficScope(config)) {
+        return { ...parsedLegacy, scope: trafficScope(config) };
+      }
+    }
   } catch {
     return null;
   }
+  return null;
 }
 function recordTrafficSnapshot(config, totalGB, now = /* @__PURE__ */ new Date()) {
   const today = localDateKey(now);
   const month = today.slice(0, 7);
   const scope = trafficScope(config);
-  let history = loadTrafficHistory();
+  const historyKey = scopedStorageKey(TRAFFIC_HISTORY_KEY, config);
+  let history = loadTrafficHistory(config);
   if (history?.scope !== scope || history.month !== month) {
     history = { version: 1, scope, month, snapshots: [] };
   }
@@ -632,7 +789,7 @@ function recordTrafficSnapshot(config, totalGB, now = /* @__PURE__ */ new Date()
   }
   history.snapshots = snapshots.slice(-32);
   try {
-    Storage.set("aliyun_cdt_daily_history_v2", JSON.stringify(history));
+    Storage.set(historyKey, JSON.stringify(history));
   } catch {
   }
   const byDate = new Map(history.snapshots.map((item) => [item.date, item]));
@@ -654,6 +811,7 @@ function recordTrafficSnapshot(config, totalGB, now = /* @__PURE__ */ new Date()
 }
 
 // monitor.ts
+init_account_profiles();
 var SNAPSHOT_STORAGE_KEY = "aliyun_cdt_dashboard_cache_v2";
 function localBillCycle(now) {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -689,6 +847,7 @@ async function fetchCoreSnapshot(config, now = /* @__PURE__ */ new Date(), persi
   };
   if (persist) {
     try {
+      Storage.set(scopedStorageKey(SNAPSHOT_STORAGE_KEY, config), JSON.stringify(snapshot));
       Storage.set(SNAPSHOT_STORAGE_KEY, JSON.stringify(snapshot));
     } catch {
     }
@@ -698,7 +857,7 @@ async function fetchCoreSnapshot(config, now = /* @__PURE__ */ new Date(), persi
 function loadCachedSnapshot(config, allowStale = false) {
   try {
     const expectedScope = configScope(config);
-    const raw = Storage.get(SNAPSHOT_STORAGE_KEY);
+    const raw = Storage.get(scopedStorageKey(SNAPSHOT_STORAGE_KEY, config)) ?? Storage.get(SNAPSHOT_STORAGE_KEY);
     const value = typeof raw === "string" ? JSON.parse(raw) : raw;
     if (!value || typeof value !== "object") return null;
     const parsed = value;
@@ -761,6 +920,7 @@ async function fetchFinancialSnapshot(config, core) {
 }
 
 // index.tsx
+init_account_profiles();
 var STORAGE_KEY2 = "aliyun_cdt_monitor_config";
 var DEFAULT_CONFIG2 = {
   accessKeyId: "",
@@ -772,18 +932,15 @@ var DEFAULT_CONFIG2 = {
   resetDayOfMonth: 1
 };
 function loadSavedConfig() {
-  try {
-    if (typeof Storage !== "undefined" && Storage?.get) {
-      const saved = Storage.get(STORAGE_KEY2);
-      if (saved) {
-        const parsed = typeof saved === "string" ? JSON.parse(saved) : saved;
-        return { ...DEFAULT_CONFIG2, ...parsed };
-      }
-    }
-  } catch (e) {
-    console.error("\u52A0\u8F7D\u914D\u7F6E\u5931\u8D25:", e);
-  }
-  return { ...DEFAULT_CONFIG2 };
+  return normalizeConfig(Storage.get(STORAGE_KEY2));
+}
+function loadActiveProfileConfig() {
+  const stored = normalizeConfig(loadSavedConfig());
+  const profiles = loadAccountProfiles(DEFAULT_CONFIG2);
+  const match = profiles.find((profile) => profile.id === stored.id) ?? profiles.find((profile) => accountStorageId(profile) === accountStorageId(stored));
+  if (match) return { ...match, ...stored, id: match.id, name: stored.name || match.name || "", site: match.site };
+  if (profiles.length > 0) return profiles[0];
+  return { ...stored, id: stored.id || "default", name: stored.name || "", site: stored.site === "intl" ? "intl" : "cn" };
 }
 function isConfigReady(cfg) {
   return Boolean(cfg.accessKeyId?.trim()) && Boolean(cfg.accessKeySecret?.trim()) && Boolean(cfg.ecsInstanceId?.trim());
@@ -814,7 +971,9 @@ function humanizeAliyunError(rawMessage) {
 function NativeSettingsView({
   currentConfig,
   onSave,
-  onCancel
+  onCancel,
+  onDelete,
+  onAdd
 }) {
   const [ak, setAk] = useState(currentConfig.accessKeyId);
   const [sk, setSk] = useState(currentConfig.accessKeySecret);
@@ -826,6 +985,10 @@ function NativeSettingsView({
   const [testing, setTesting] = useState(false);
   const [message, setMessage] = useState(null);
   const [testResult, setTestResult] = useState(null);
+  const [accountId, setAccountId] = useState(currentConfig.id || "");
+  const [accountName, setAccountName] = useState(currentConfig.name || "");
+  const [site, setSite] = useState(currentConfig.site === "intl" ? "intl" : "cn");
+  const [siteDrafts, setSiteDrafts] = useState({});
   const buildConfig = () => ({
     accessKeyId: ak.trim(),
     accessKeySecret: sk.trim(),
@@ -833,7 +996,10 @@ function NativeSettingsView({
     ecsInstanceId: instanceId.trim(),
     trafficThresholdGB: Number(quota),
     vpsCutoffReferenceGB: Number(cutoff),
-    resetDayOfMonth: 1
+    resetDayOfMonth: 1,
+    id: accountId || newAccountId(),
+    name: accountName.trim(),
+    site
   });
   const save = () => {
     const next = buildConfig();
@@ -892,6 +1058,66 @@ function NativeSettingsView({
       setMessage(`\u8BFB\u53D6\u526A\u8D34\u677F\u5931\u8D25\uFF1A${error?.message || String(error)}`);
     }
   };
+  const selectSite = async () => {
+    const selected = typeof Dialog !== "undefined" && Dialog.actionSheet ? await Dialog.actionSheet({
+      title: "\u8D26\u53F7\u6240\u5C5E\u7AD9\u70B9",
+      message: "\u56FD\u9645\u7AD9\u4F59\u989D\u548C\u8D26\u5355\u901A\u8FC7\u65B0\u52A0\u5761 BSS endpoint \u67E5\u8BE2\u3002",
+      cancelButton: true,
+      actions: [
+        { label: `\u4E2D\u56FD\u7AD9 aliyun.com${site === "cn" ? " \u2713" : ""}` },
+        { label: `\u56FD\u9645\u7AD9 alibabacloud.com${site === "intl" ? " \u2713" : ""}` }
+      ]
+    }) : site === "cn" ? 1 : 0;
+    if (selected !== 0 && selected !== 1) return;
+    const nextSite = selected === 0 ? "cn" : "intl";
+    if (nextSite === site) return;
+    const drafts = { ...siteDrafts, [site]: { ak, sk, region, instanceId, quota, cutoff, accountId, accountName } };
+    setSiteDrafts(drafts);
+    const saved = loadAccountProfiles(DEFAULT_CONFIG2).find((profile) => profile.site === nextSite);
+    const target = drafts[nextSite] ?? (saved ? {
+      ak: saved.accessKeyId,
+      sk: saved.accessKeySecret,
+      region: saved.regionId,
+      instanceId: saved.ecsInstanceId,
+      quota: String(saved.trafficThresholdGB),
+      cutoff: String(saved.vpsCutoffReferenceGB),
+      accountId: saved.id || "",
+      accountName: saved.name || ""
+    } : {
+      ak: "",
+      sk: "",
+      region: DEFAULT_CONFIG2.regionId,
+      instanceId: "",
+      quota: String(DEFAULT_CONFIG2.trafficThresholdGB),
+      cutoff: String(DEFAULT_CONFIG2.vpsCutoffReferenceGB),
+      accountId: "",
+      accountName: ""
+    });
+    setAk(target.ak);
+    setSk(target.sk);
+    setRegion(target.region);
+    setInstanceId(target.instanceId);
+    setQuota(target.quota);
+    setCutoff(target.cutoff);
+    setAccountId(target.accountId);
+    setAccountName(target.accountName);
+    setSite(nextSite);
+    setMessage(null);
+    setTestResult(null);
+  };
+  const deleteCurrentAccount = async () => {
+    if (!onDelete || !accountId) return;
+    let confirmed = true;
+    if (typeof Dialog !== "undefined" && Dialog.confirm) {
+      confirmed = await Dialog.confirm({
+        title: `\u5220\u9664\u8D26\u53F7\u300C${accountName || siteLabel(site)}\u300D\uFF1F`,
+        message: "\u53EA\u5220\u9664\u672C\u673A\u4FDD\u5B58\u7684\u8D26\u53F7\u914D\u7F6E\uFF0C\u4E0D\u5F71\u54CD\u963F\u91CC\u4E91\u8D44\u6E90\u3002",
+        cancelLabel: "\u53D6\u6D88",
+        confirmLabel: "\u5220\u9664"
+      });
+    }
+    if (confirmed) onDelete(accountId);
+  };
   return <ScrollView background="systemGray6" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
       <VStack alignment="leading" spacing={14} padding={{ horizontal: 16, top: 12, bottom: 30 }}>
         <HStack alignment="center">
@@ -903,6 +1129,21 @@ function NativeSettingsView({
         </HStack>
         <Text font="caption1" foregroundStyle="secondaryLabel">凭据保存在 Scripting 本地存储中。手机端只读，不会执行 ECS 开关机。</Text>
         <Button title="从剪贴板识别" systemImage="doc.on.clipboard" action={() => void smartPaste()} />
+
+        <VStack alignment="leading" spacing={12} padding={16} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+          <Text font="headline" bold>账号</Text>
+          <TextField title="账号名称" value={accountName} onChanged={setAccountName} prompt={site === "intl" ? "\u56FD\u5916" : "\u56FD\u5185"} />
+          <HStack alignment="center">
+            <VStack alignment="leading" spacing={3}>
+              <Text font="subheadline" bold>站点</Text>
+              <Text font="caption1" foregroundStyle="secondaryLabel">{siteLabel(site)} · {site === "intl" ? "\u65B0\u52A0\u5761\u8D26\u5355\u63A5\u53E3" : "\u4E2D\u56FD\u7AD9\u8D26\u5355\u63A5\u53E3"}</Text>
+            </VStack>
+            <Spacer />
+            <Button title="切换站点" systemImage="arrow.left.arrow.right" action={() => void selectSite()} />
+          </HStack>
+          {onDelete && accountId && loadAccountProfiles(DEFAULT_CONFIG2).some((profile) => profile.id === accountId) && <Button title="删除此账号" systemImage="trash" action={() => void deleteCurrentAccount()} />}
+          {onAdd && <Button title="添加另一个账号" systemImage="person.crop.circle.badge.plus" action={onAdd} />}
+        </VStack>
 
         <VStack alignment="leading" spacing={12} padding={16} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
           <Text font="headline" bold>阿里云访问凭据</Text>
@@ -985,7 +1226,9 @@ function formatCurrency(value, currency, hidden = false) {
 }
 function AppDashboard() {
   const selection = useObservable(0);
-  const [config, setConfig] = useState(() => normalizeConfig(loadSavedConfig()));
+  const [accounts, setAccounts] = useState(() => loadAccountProfiles(DEFAULT_CONFIG2));
+  const [config, setConfig] = useState(() => loadActiveProfileConfig());
+  const [editingConfig, setEditingConfig] = useState(null);
   const [snapshot, setSnapshot] = useState(() => loadCachedSnapshot(config, true));
   const [snapshotStale, setSnapshotStale] = useState(() => Boolean(snapshot));
   const [finance, setFinance] = useState(null);
@@ -1002,7 +1245,85 @@ function AppDashboard() {
     }
   });
   const [lastUpdated, setLastUpdated] = useState(() => snapshot?.updatedAt ?? null);
-  const isActiveConfig = (candidate) => configScope(candidate) === configScope(normalizeConfig(loadSavedConfig()));
+  useEffect(() => {
+    if (!isConfigReady(config)) {
+      setAccounts(loadAccountProfiles(DEFAULT_CONFIG2));
+      return;
+    }
+    const active = { ...normalizeConfig(config), id: config.id || "default", name: config.name || "", site: config.site === "intl" ? "intl" : "cn" };
+    const next = upsertAccountProfile(loadAccountProfiles(DEFAULT_CONFIG2), active);
+    saveAccountProfiles(next);
+    activateAccount(active);
+    saveConfig(active);
+    setAccounts(next);
+  }, []);
+  const isActiveConfig = (candidate) => {
+    const active = loadActiveProfileConfig();
+    return configScope(candidate) === configScope(active) && (candidate.id || "default") === (active.id || "default") && (candidate.site || "cn") === (active.site || "cn");
+  };
+  const switchAccount = (next) => {
+    activateAccount(next);
+    saveConfig(next);
+    setConfig(next);
+    setEditingConfig(null);
+    setSnapshot(loadCachedSnapshot(next, true));
+    setSnapshotStale(true);
+    setFinance(null);
+    setFinanceError(null);
+    setFinanceLoaded(false);
+    setLastUpdated(loadCachedSnapshot(next, true)?.updatedAt ?? null);
+    setError(null);
+    selection.setValue(0);
+  };
+  const startAddAccount = () => {
+    const hasCn = accounts.some((item) => item.site !== "intl");
+    const hasIntl = accounts.some((item) => item.site === "intl");
+    const nextSite = !hasCn ? "cn" : !hasIntl ? "intl" : config.site === "intl" ? "cn" : "intl";
+    setEditingConfig({ ...DEFAULT_CONFIG2, id: newAccountId(), name: "", site: nextSite });
+    selection.setValue(2);
+  };
+  const deleteAccount = (id) => {
+    const remaining = removeAccountProfile(loadAccountProfiles(DEFAULT_CONFIG2), id);
+    saveAccountProfiles(remaining);
+    setAccounts(remaining);
+    if (id !== config.id) return;
+    if (remaining.length > 0) {
+      switchAccount(remaining[0]);
+      return;
+    }
+    const empty = { ...DEFAULT_CONFIG2, id: "default", site: "cn" };
+    activateAccount(empty);
+    saveConfig(empty);
+    setConfig(empty);
+    setEditingConfig(null);
+    setSnapshot(null);
+    setSnapshotStale(false);
+    setFinance(null);
+    setFinanceLoaded(false);
+    setLastUpdated(null);
+    selection.setValue(2);
+  };
+  const handleSwitchAccount = async () => {
+    const list = loadAccountProfiles(DEFAULT_CONFIG2);
+    setAccounts(list);
+    const actions = list.map((profile, index2) => ({
+      label: `${accountDisplayName(profile, index2)} \xB7 ${siteLabel(profile.site)}${profile.id === config.id ? " \u2713" : ""}`
+    }));
+    actions.push({ label: "\u6DFB\u52A0\u8D26\u53F7\u2026" });
+    const index = await Dialog.actionSheet({
+      title: "\u5207\u6362\u963F\u91CC\u4E91\u8D26\u53F7",
+      message: "\u4E5F\u53EF\u5728\u5C0F\u7EC4\u4EF6 Parameter \u586B\u8D26\u53F7\u540D\u79F0\uFF0C\u6216\u586B\u300C\u5168\u90E8\u300D\u663E\u793A\u8D26\u53F7\u6C47\u603B\u3002",
+      cancelButton: true,
+      actions
+    });
+    if (index === null || index === void 0 || index < 0) return;
+    if (index === list.length) {
+      startAddAccount();
+      return;
+    }
+    const next = list[index];
+    if (next && next.id !== config.id) switchAccount(next);
+  };
   const loadCore = useCallback(async (cfg = config) => {
     if (!cfg.accessKeyId || !cfg.accessKeySecret || !cfg.ecsInstanceId) return;
     setLoading(true);
@@ -1058,11 +1379,11 @@ function AppDashboard() {
       }
     };
     selection.subscribe(onSelectionChanged);
-    if (selection.value === 1 && snapshot && !finance && !financeLoading) {
+    if (selection.value === 1 && snapshot && !finance && !financeLoading && !financeLoaded) {
       void loadFinance(config, snapshot);
     }
     return () => selection.unsubscribe(onSelectionChanged);
-  }, [selection, snapshot, finance, financeLoading, config, loadFinance]);
+  }, [selection, snapshot, finance, financeLoading, financeLoaded, config, loadFinance]);
   const togglePrivacy = () => {
     const next = !privacy;
     setPrivacy(next);
@@ -1088,25 +1409,38 @@ function AppDashboard() {
       <Tab title="概览" systemImage="square.grid.2x2.fill" value={0}>
         <ScrollView background="systemGray6" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
           <VStack alignment="leading" spacing={12} padding={{ horizontal: 16, top: 12, bottom: 28 }}>
-            <HStack alignment="center">
+            <HStack alignment="center" spacing={10}>
               <VStack alignment="leading" spacing={2}>
                 <Text font="largeTitle" bold>概览</Text>
                 <Text font="caption1" foregroundStyle="secondaryLabel">{snapshotStale ? "\u7F13\u5B58 \xB7 " : ""}{formattedUpdate}{loading ? " \xB7 \u6B63\u5728\u540C\u6B65" : snapshot ? " \xB7 \u53EA\u8BFB\u76D1\u63A7" : " \xB7 \u7B49\u5F85\u6570\u636E"}</Text>
               </VStack>
               <Spacer />
+              <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
+                <HStack spacing={6} padding={{ horizontal: 11, vertical: 8 }} background="systemBackground" clipShape={{ type: "capsule" }} alignment="center">
+                  <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={13} foregroundStyle="systemBlue" />
+                  <VStack alignment="leading" spacing={1}>
+                    <Text font="caption1" bold foregroundStyle="label" lineLimit={1}>{accountDisplayName(config, Math.max(0, accounts.findIndex((item) => item.id === config.id)))}</Text>
+                    <Text font={9} foregroundStyle="secondaryLabel">{siteLabel(config.site)}</Text>
+                  </VStack>
+                  <Image systemName="chevron.down" font={9} foregroundStyle="secondaryLabel" />
+                </HStack>
+              </Button>
               <Button title={loading ? "\u540C\u6B65\u4E2D" : "\u5237\u65B0"} systemImage="arrow.clockwise" disabled={loading || !isConfigReady(config)} action={() => void loadCore(config)} />
             </HStack>
 
             {error && <Text font="caption1" foregroundStyle="systemRed">{error}</Text>}
 
-            <VStack alignment="leading" spacing={12} padding={18} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 22, style: "continuous" }}>
-              <HStack alignment="center">
-                <Text font="subheadline" foregroundStyle="secondaryLabel">{snapshot?.cutoffRemainingGB !== void 0 && snapshot.cutoffRemainingGB < 0 ? "\u5DF2\u8D85\u51FA VPS \u53C2\u8003\u7EBF" : "\u8DDD VPS \u53C2\u8003\u7EBF\u5269\u4F59"}</Text>
+            <VStack alignment="leading" spacing={14} padding={{ horizontal: 20, vertical: 18 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }} shadow={{ color: "rgba(0, 0, 0, 0.05)", radius: 10, x: 0, y: 3 }}>
+              <HStack alignment="center" spacing={8}>
+                <Text font="subheadline" foregroundStyle="secondaryLabel">{snapshot?.cutoffRemainingGB !== void 0 && snapshot.cutoffRemainingGB < 0 ? "\u5DF2\u8D85\u51FA\u53C2\u8003\u7EBF" : "\u8DDD\u53C2\u8003\u7EBF\u5269\u4F59"}</Text>
                 <Spacer />
-                <Text font="caption1" bold foregroundStyle={trafficColor}>{trafficStatus}</Text>
+                <HStack spacing={5} padding={{ horizontal: 9, vertical: 5 }} background={trafficColor === "systemGreen" ? "rgba(52, 199, 89, 0.12)" : trafficColor === "systemOrange" ? "rgba(255, 159, 10, 0.14)" : "rgba(255, 59, 48, 0.12)"} clipShape={{ type: "capsule" }} alignment="center">
+                  <Circle fill={trafficColor} frame={{ width: 6, height: 6 }} />
+                  <Text font="caption1" bold foregroundStyle={trafficColor}>{trafficStatus}</Text>
+                </HStack>
               </HStack>
               <HStack alignment="lastTextBaseline" spacing={6}>
-                <Text font={46} bold monospacedDigit foregroundStyle={trafficColor}>{snapshot ? Math.abs(snapshot.cutoffRemainingGB).toFixed(1) : "--"}</Text>
+                <Text font={56} bold monospacedDigit foregroundStyle={trafficColor}>{snapshot ? Math.abs(snapshot.cutoffRemainingGB).toFixed(1) : "--"}</Text>
                 <Text font="title3" bold foregroundStyle="label">GB</Text>
               </HStack>
               <Text font="caption1" foregroundStyle="secondaryLabel">
@@ -1114,14 +1448,20 @@ function AppDashboard() {
               </Text>
               <ProgressView progressViewStyle="linear" value={Math.min(1, Math.max(0, (snapshot?.totalGB ?? 0) / config.trafficThresholdGB))} total={1} tint={trafficColor} frame={{ maxWidth: Infinity, height: 8 }} clipShape={{ type: "capsule" }} />
               <HStack alignment="center">
-                <VStack alignment="leading" spacing={3}>
-                  <Text font="caption2" foregroundStyle="secondaryLabel">VPS 参考线</Text>
-                  <Text font="headline" bold>{config.vpsCutoffReferenceGB} GB</Text>
-                </VStack>
+                <Text font="caption2" foregroundStyle="secondaryLabel">已用 {snapshot?.percentage.toFixed(1) ?? "--"}%</Text>
                 <Spacer />
-                <VStack alignment="trailing" spacing={3}>
+                <Text font="caption2" foregroundStyle="secondaryLabel">额度 {config.trafficThresholdGB} GB</Text>
+              </HStack>
+              <Divider />
+              <HStack alignment="center" spacing={0}>
+                <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">VPS 参考线</Text>
+                  <Text font="title3" bold monospacedDigit>{config.vpsCutoffReferenceGB} GB</Text>
+                </VStack>
+                <Divider frame={{ height: 32 }} />
+                <VStack alignment="trailing" spacing={4} frame={{ maxWidth: Infinity }}>
                   <Text font="caption2" foregroundStyle="secondaryLabel">安全日均 · 余 {snapshot?.daysRemaining ?? "--"} 天</Text>
-                  <Text font="headline" bold foregroundStyle={trafficColor}>{snapshot?.dailyBudgetGB.toFixed(2) ?? "--"} GB/天</Text>
+                  <Text font="title3" bold monospacedDigit foregroundStyle={trafficColor}>{snapshot?.dailyBudgetGB.toFixed(2) ?? "--"} GB/天</Text>
                 </VStack>
               </HStack>
             </VStack>
@@ -1143,6 +1483,21 @@ function AppDashboard() {
                 {snapshot?.ecs.publicIp && <Button title="复制" systemImage="doc.on.doc" action={() => void copyIp()} />}
               </HStack>
             </VStack>
+
+            <Button action={() => selection.setValue(1)} buttonStyle="plain" accessibilityLabel="查看账户费用与账单" frame={{ maxWidth: Infinity }}>
+              <HStack alignment="center" spacing={0} padding={{ horizontal: 16, vertical: 14 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+                <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">本月应付</Text>
+                  <Text font="title2" bold monospacedDigit>{finance?.bill ? formatCurrency(finance.bill.paymentAmount, finance.bill.currency, privacy) : financeLoading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u67E5\u770B\u8D26\u5355"}</Text>
+                </VStack>
+                <Divider frame={{ height: 38 }} />
+                <VStack alignment="leading" spacing={4} padding={{ leading: 16 }} frame={{ maxWidth: Infinity }}>
+                  <Text font="caption2" foregroundStyle="secondaryLabel">可用现金</Text>
+                  <Text font="title2" bold monospacedDigit>{finance?.balance ? formatCurrency(finance.balance.availableCashAmount, finance.balance.currency, privacy) : "\u8D26\u6237\u4F59\u989D"}</Text>
+                </VStack>
+                <Image systemName="chevron.right" font={11} foregroundStyle="tertiaryLabel" />
+              </HStack>
+            </Button>
 
             <HStack alignment="center" padding={{ leading: 4, trailing: 4, top: 2, bottom: 1 }}>
               <Text font="headline" bold>每日流量</Text>
@@ -1201,19 +1556,42 @@ function AppDashboard() {
       </Tab>
  <Tab title="设置" systemImage="gearshape.fill" value={2}>
         <NativeSettingsView
-    currentConfig={config}
+    key={editingConfig?.id || config.id || "default"}
+    currentConfig={editingConfig || config}
     onSave={(next) => {
-      setConfig(next);
-      setSnapshot(null);
-      setSnapshotStale(false);
+      const profile = {
+        ...normalizeConfig(next),
+        id: next.id || newAccountId(),
+        name: next.name?.trim() || "",
+        site: next.site === "intl" ? "intl" : "cn"
+      };
+      const nextAccounts = upsertAccountProfile(loadAccountProfiles(DEFAULT_CONFIG2), profile);
+      saveAccountProfiles(nextAccounts);
+      activateAccount(profile);
+      saveConfig(profile);
+      setAccounts(nextAccounts);
+      setEditingConfig(null);
+      setConfig(profile);
+      const cached = loadCachedSnapshot(profile, true);
+      setSnapshot(cached);
+      setSnapshotStale(Boolean(cached));
       setFinance(null);
       setFinanceLoaded(false);
-      setLastUpdated(null);
+      setLastUpdated(cached?.updatedAt ?? null);
       setError(null);
       setFinanceError(null);
       selection.setValue(0);
     }}
-    onCancel={() => selection.setValue(0)}
+    onDelete={deleteAccount}
+    onAdd={startAddAccount}
+    onCancel={() => {
+      if (editingConfig) {
+        setEditingConfig(null);
+        selection.setValue(isConfigReady(config) ? 0 : 2);
+      } else {
+        selection.setValue(0);
+      }
+    }}
   />
       </Tab>
     </TabView>;
@@ -1228,6 +1606,7 @@ if (false) {
 
 // widget.tsx
 init_config();
+init_account_profiles();
 import {
   Widget,
   VStack as VStack2,
@@ -1344,12 +1723,12 @@ function DailyTrafficChart2({ data, stale = false, height = 58 }) {
   />)}
     </Chart2>;
 }
-function SmallWidget({ data, stale }) {
+function SmallWidget({ data, stale, accountName }) {
   const status = statusMeta(data.ecs.status);
   return <VStack2 alignment="leading" spacing={7} padding={{ horizontal: 13, vertical: 12 }} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <HStack2 alignment="center" spacing={5}>
         <Image2 systemName="cloud.fill" font={12} foregroundStyle={riskColor(data, stale)} />
-        <Text2 font="caption2" bold foregroundStyle="label">CDT</Text2>
+        <Text2 font="caption2" bold foregroundStyle="label" lineLimit={1}>{accountName || "CDT"}</Text2>
         <Spacer2 />
         <Circle2 widgetAccentable fill={status.color} frame={{ width: 5, height: 5 }} />
         <Text2 font={9} bold foregroundStyle={status.color}>{status.label}</Text2>
@@ -1367,12 +1746,12 @@ function SmallWidget({ data, stale }) {
       </HStack2>
     </VStack2>;
 }
-function MediumWidget({ data, stale }) {
+function MediumWidget({ data, stale, accountName }) {
   const status = statusMeta(data.ecs.status);
   return <VStack2 alignment="leading" spacing={5} padding={{ horizontal: 15, vertical: 12 }} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <HStack2 alignment="center" spacing={5}>
         <Image2 systemName="cloud.fill" font={13} foregroundStyle={riskColor(data, stale)} />
-        <Text2 font="caption1" bold foregroundStyle="label">阿里云 CDT</Text2>
+        <Text2 font="caption1" bold foregroundStyle="label" lineLimit={1}>{accountName ? `CDT \xB7 ${accountName}` : "\u963F\u91CC\u4E91 CDT"}</Text2>
         <Spacer2 />
         <Circle2 widgetAccentable fill={status.color} frame={{ width: 5, height: 5 }} />
         <Text2 font={9} foregroundStyle={status.color}>{status.label}</Text2>
@@ -1396,12 +1775,12 @@ function MediumWidget({ data, stale }) {
       <Text2 font={9} foregroundStyle="secondaryLabel">每日估算 GB · {stale ? `\u7F13\u5B58\u4E8E ${new Date(data.updatedAt).toLocaleString()}` : "\u9010\u70B9\u6807\u6CE8"}</Text2>
     </VStack2>;
 }
-function LargeWidget({ data, stale }) {
+function LargeWidget({ data, stale, accountName }) {
   const status = statusMeta(data.ecs.status);
   return <VStack2 alignment="leading" spacing={9} padding={{ horizontal: 17, vertical: 14 }} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
       <HStack2 alignment="center" spacing={5}>
         <Image2 systemName="cloud.fill" font={14} foregroundStyle={riskColor(data, stale)} />
-        <Text2 font="subheadline" bold foregroundStyle="label">阿里云 CDT</Text2>
+        <Text2 font="subheadline" bold foregroundStyle="label" lineLimit={1}>{accountName ? `\u963F\u91CC\u4E91 CDT \xB7 ${accountName}` : "\u963F\u91CC\u4E91 CDT"}</Text2>
         <Spacer2 />
         <Circle2 widgetAccentable fill={status.color} frame={{ width: 6, height: 6 }} />
         <Text2 font={10} bold foregroundStyle={status.color}>ECS {status.label}</Text2>
@@ -1443,6 +1822,71 @@ function LargeWidget({ data, stale }) {
       </HStack2>
     </VStack2>;
 }
+function AccountWidgetPanel({ item, compact = false }) {
+  const data = item.data;
+  if (!data) {
+    return <VStack2 alignment="leading" spacing={4} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
+        <HStack2 alignment="center" spacing={4}><Circle2 fill="systemRed" frame={{ width: 5, height: 5 }} /><Text2 font="caption2" bold lineLimit={1}>{item.name}</Text2><Spacer2 /><Text2 font={8} foregroundStyle="systemRed">失败</Text2></HStack2>
+        {!compact && <Text2 font={8} foregroundStyle="secondaryLabel" lineLimit={1}>{item.error || "\u68C0\u67E5\u7F51\u7EDC\u4E0E\u6743\u9650"}</Text2>}
+      </VStack2>;
+  }
+  const tint = riskColor(data, item.stale);
+  return <VStack2 alignment="leading" spacing={compact ? 3 : 5} padding={{ horizontal: 9, vertical: 7 }} background="systemBackground" clipShape={{ type: "rect", cornerRadius: 12, style: "continuous" }} frame={{ maxWidth: Infinity }}>
+      <HStack2 alignment="center" spacing={4}>
+        <Circle2 fill={item.stale ? "secondaryLabel" : statusMeta(data.ecs.status).color} frame={{ width: 5, height: 5 }} />
+        <Text2 font="caption2" bold lineLimit={1}>{item.name}</Text2>
+        <Spacer2 />
+        <Text2 font={8} foregroundStyle="secondaryLabel">{item.stale ? "\u7F13\u5B58" : item.site === "intl" ? "\u56FD\u9645\u7AD9" : "\u4E2D\u56FD\u7AD9"}</Text2>
+      </HStack2>
+      <HStack2 alignment="lastTextBaseline" spacing={3}>
+        <Text2 font={compact ? 16 : 20} bold monospacedDigit foregroundStyle={tint}>{Math.abs(data.cutoffRemainingGB).toFixed(1)}</Text2>
+        <Text2 font={8} foregroundStyle="secondaryLabel">{data.cutoffRemainingGB < 0 ? "\u8D85\u7EBF" : "GB\u4F59\u91CF"}</Text2>
+        <Spacer2 />
+        <Text2 font={8} monospacedDigit foregroundStyle="secondaryLabel">{data.totalGB.toFixed(1)}/{data.thresholdGB}</Text2>
+      </HStack2>
+      <ProgressView2 progressViewStyle="linear" value={Math.min(1, Math.max(0, data.totalGB / Math.max(1, data.thresholdGB)))} total={1} tint={tint} frame={{ maxWidth: Infinity, height: 4 }} />
+    </VStack2>;
+}
+function MultiAccountWidgetView({ items, family }) {
+  const visible = family === "systemSmall" ? items.slice(0, 2) : family === "systemLarge" ? items.slice(0, 4) : items.slice(0, 2);
+  if (family === "accessoryInline") {
+    return <Text2 lineLimit={1} monospacedDigit>{items.map((item) => item.data ? `${item.name} ${item.data.totalGB.toFixed(1)}/${item.data.thresholdGB}G` : `${item.name} \u5931\u8D25`).join(" \xB7 ")}</Text2>;
+  }
+  if (family === "accessoryCircular") {
+    const valid = items.flatMap((item) => item.data ? [item.data] : []);
+    if (valid.length === 0) return <Text2 font={9} foregroundStyle="systemRed">账号失败</Text2>;
+    const totalGB = valid.reduce((sum, data) => sum + data.totalGB, 0);
+    const thresholdGB = valid.reduce((sum, data) => sum + data.thresholdGB, 0);
+    return <VStack2 alignment="center" spacing={1} widgetBackground="clear" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+        <Text2 font={9} foregroundStyle="secondaryLabel">{valid.length} 账号</Text2>
+        <Text2 font={16} bold monospacedDigit foregroundStyle="systemBlue">{totalGB.toFixed(0)}G</Text2>
+        <Text2 font={8} lineLimit={1} foregroundStyle="secondaryLabel">/ {thresholdGB}G</Text2>
+      </VStack2>;
+  }
+  if (family === "accessoryRectangular") {
+    return <VStack2 alignment="leading" spacing={3} widgetBackground="clear" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+        {items.slice(0, 2).map((item, index) => <HStack2 key={`${item.name}-${index}`} alignment="center" spacing={4}>
+            <Circle2 fill={item.data ? statusMeta(item.data.ecs.status).color : "systemRed"} frame={{ width: 5, height: 5 }} />
+            <Text2 font={10} bold lineLimit={1}>{item.name}</Text2>
+            <Spacer2 />
+            <Text2 font={10} monospacedDigit lineLimit={1}>{item.data ? `${item.data.totalGB.toFixed(1)}/${item.data.thresholdGB}G` : "\u5931\u8D25"}</Text2>
+          </HStack2>)}
+      </VStack2>;
+  }
+  return <VStack2 alignment="leading" spacing={7} padding={{ horizontal: 12, vertical: 10 }} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+      <HStack2 alignment="center"><Image2 systemName="person.2.fill" font={12} foregroundStyle="systemBlue" /><Text2 font="caption1" bold>CDT 账号汇总</Text2><Spacer2 /><Text2 font={8} foregroundStyle="secondaryLabel">{items.length} 个账号</Text2></HStack2>
+      {family === "systemLarge" && visible.length > 2 ? <VStack2 spacing={6}>{[0, 1].map((row) => <HStack2 key={row} spacing={6}>{visible.slice(row * 2, row * 2 + 2).map((item, index) => <AccountWidgetPanel key={`${item.name}-${index}`} item={item} compact />)}</HStack2>)}</VStack2> : <VStack2 spacing={6}>{visible.map((item, index) => <AccountWidgetPanel key={`${item.name}-${index}`} item={item} compact={family === "systemSmall"} />)}</VStack2>}
+      {items.length > visible.length && <Text2 font={8} foregroundStyle="secondaryLabel">另有 {items.length - visible.length} 个账号未显示</Text2>}
+    </VStack2>;
+}
+function AccessoryCircularWidget({ data, stale, accountName }) {
+  const percentage = Math.min(100, Math.max(0, data.percentage));
+  return <VStack2 alignment="center" spacing={1} widgetBackground="clear" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
+      <Text2 font={9} lineLimit={1} foregroundStyle="secondaryLabel">{accountName || "CDT"}</Text2>
+      <Text2 font={17} bold monospacedDigit foregroundStyle={riskColor(data, stale)}>{percentage.toFixed(0)}%</Text2>
+      <Text2 font={8} lineLimit={1} foregroundStyle="secondaryLabel">{stale ? "\u7F13\u5B58" : `${data.cutoffRemainingGB.toFixed(0)}G\u4F59\u91CF`}</Text2>
+    </VStack2>;
+}
 function AccessoryRectangularWidget({ data, stale }) {
   const status = statusMeta(data.ecs.status);
   return <HStack2 alignment="center" spacing={9} widgetBackground="clear" frame={{ maxWidth: Infinity, maxHeight: Infinity, alignment: "leading" }}>
@@ -1462,42 +1906,59 @@ function AccessoryInlineWidget({ data, stale }) {
   const status = statusMeta(data.ecs.status);
   return <Text2 lineLimit={1} monospacedDigit>CDT {remainingText(data)} GB · {stale ? "\u7F13\u5B58" : status.label}</Text2>;
 }
+async function loadWidgetAccount(config) {
+  try {
+    return { data: await fetchCoreSnapshot(config), stale: false };
+  } catch (error) {
+    const cached = loadCachedSnapshot(config, true);
+    return { data: cached, stale: Boolean(cached), error: error?.message || "\u83B7\u53D6\u5931\u8D25" };
+  }
+}
+async function presentAllAccounts(accounts) {
+  const items = await Promise.all(accounts.map(async (account, index) => {
+    const result = await loadWidgetAccount(account);
+    return { name: accountDisplayName(account, index), site: account.site === "intl" ? "intl" : "cn", ...result };
+  }));
+  Widget.present(<MultiAccountWidgetView items={items} family={Widget.family || "systemMedium"} />);
+}
 async function launchWidget() {
-  const config = normalizeConfig(loadConfig());
-  if (!isConfigured(config)) {
+  const active = normalizeConfig(loadConfig());
+  const accounts = loadAccountProfiles(active);
+  if (accounts.length === 0) {
     Widget.present(
       <VStack2 alignment="leading" spacing={6} padding={14} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
         <HStack2 spacing={6} alignment="center"><Image2 systemName="gearshape.fill" font={14} foregroundStyle="systemOrange" /><Text2 font="subheadline" bold>尚未配置</Text2></HStack2>
-        <Text2 font="caption2" foregroundStyle="secondaryLabel">请打开 CDT 监控并在底部“设置”中填写访问凭据。</Text2>
+        <Text2 font="caption2" foregroundStyle="secondaryLabel">请打开 CDT 监控并在底部“设置”中填写账号。</Text2>
       </VStack2>
     );
     return;
   }
-  let stale = false;
-  let data;
-  try {
-    data = await fetchCoreSnapshot(config);
-  } catch (error) {
-    const cached = loadCachedSnapshot(config, true);
-    if (!cached) {
-      console.error("\u5C0F\u7EC4\u4EF6\u5237\u65B0\u5931\u8D25\uFF0C\u4E14\u6CA1\u6709\u53EF\u7528\u7F13\u5B58", error);
-      Widget.present(
-        <VStack2 alignment="leading" spacing={6} padding={14} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}>
-          <HStack2 spacing={6} alignment="center"><Image2 systemName="exclamationmark.triangle.fill" font={14} foregroundStyle="systemOrange" /><Text2 font="subheadline" bold>暂时无法更新</Text2></HStack2>
-          <Text2 font="caption2" foregroundStyle="secondaryLabel">打开 CDT 监控后可查看错误并重试。</Text2>
-        </VStack2>
-      );
-      return;
-    }
-    data = cached;
-    stale = true;
+  const parameter = Widget?.parameter;
+  const selected = selectWidgetAccounts(accounts, parameter, active.id);
+  if (selected.accounts.length === 0) {
+    const names = accounts.map((item, index) => accountDisplayName(item, index)).join("\u3001");
+    Widget.present(<VStack2 alignment="leading" spacing={6} padding={14} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}><Text2 font="subheadline" bold foregroundStyle="systemOrange">未找到账号「{selected.unmatched}」</Text2><Text2 font="caption2" foregroundStyle="secondaryLabel">可选：{names}、全部；留空跟随当前账号。</Text2></VStack2>);
+    return;
   }
+  if (selected.mode === "all") {
+    await presentAllAccounts(selected.accounts);
+    return;
+  }
+  const config = selected.accounts[0];
+  const accountName = accounts.length > 1 ? accountDisplayName(config, accounts.indexOf(config)) : void 0;
+  const result = await loadWidgetAccount(config);
+  if (!result.data) {
+    Widget.present(<VStack2 alignment="leading" spacing={6} padding={14} widgetBackground="systemBackground" frame={{ maxWidth: Infinity, maxHeight: Infinity }}><Text2 font="subheadline" bold foregroundStyle="systemOrange">{accountName || "\u8D26\u53F7"} 暂时无法更新</Text2><Text2 font="caption2" foregroundStyle="secondaryLabel">{result.error || "\u6253\u5F00 CDT \u76D1\u63A7\u540E\u91CD\u8BD5\u3002"}</Text2></VStack2>);
+    return;
+  }
+  const data = result.data;
   const family = Widget.family;
-  if (family === "accessoryInline") Widget.present(<AccessoryInlineWidget data={data} stale={stale} />);
-  else if (family === "accessoryRectangular") Widget.present(<AccessoryRectangularWidget data={data} stale={stale} />);
-  else if (family === "systemLarge") Widget.present(<LargeWidget data={data} stale={stale} />);
-  else if (family === "systemMedium") Widget.present(<MediumWidget data={data} stale={stale} />);
-  else Widget.present(<SmallWidget data={data} stale={stale} />);
+  if (family === "accessoryInline") Widget.present(<AccessoryInlineWidget data={data} stale={result.stale} />);
+  else if (family === "accessoryCircular") Widget.present(<AccessoryCircularWidget data={data} stale={result.stale} accountName={accountName} />);
+  else if (family === "accessoryRectangular") Widget.present(<AccessoryRectangularWidget data={data} stale={result.stale} />);
+  else if (family === "systemLarge") Widget.present(<LargeWidget data={data} stale={result.stale} accountName={accountName} />);
+  else if (family === "systemMedium") Widget.present(<MediumWidget data={data} stale={result.stale} accountName={accountName} />);
+  else Widget.present(<SmallWidget data={data} stale={result.stale} accountName={accountName} />);
 }
 if (false) {
   void launchWidget();

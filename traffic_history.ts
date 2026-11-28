@@ -1,4 +1,5 @@
 import type { AppConfig } from "./config"
+import { scopedStorageKey } from "./account_profiles"
 
 export interface DailyUsagePoint {
   date: string
@@ -35,25 +36,50 @@ export function configScope(config: AppConfig): string {
 }
 
 function trafficScope(config: AppConfig): string {
-  return configScope({ ...config, ecsInstanceId: "" })
+  return configScope(config)
 }
 
-function loadTrafficHistory(): TrafficHistory | null {
+const TRAFFIC_HISTORY_KEY = "aliyun_cdt_daily_history_v2"
+
+function legacyTrafficScope(config: AppConfig): string {
+  const source = `${config.accessKeyId.trim()}|cdt`
+  let hash = 2166136261
+  for (let index = 0; index < source.length; index++) {
+    hash ^= source.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+function loadTrafficHistory(config: AppConfig): TrafficHistory | null {
   try {
-    const saved = Storage.get<TrafficHistory | string>("aliyun_cdt_daily_history_v2")
-    const parsed = typeof saved === "string" ? JSON.parse(saved) : saved
-    if (parsed?.version !== 1 || !Array.isArray(parsed.snapshots)) return null
-    return parsed as TrafficHistory
+    const scopedKey = scopedStorageKey(TRAFFIC_HISTORY_KEY, config)
+    const scoped = Storage.get<TrafficHistory | string>(scopedKey)
+    const parsedScoped = typeof scoped === "string" ? JSON.parse(scoped) : scoped
+    if (parsedScoped?.version === 1 && Array.isArray(parsedScoped.snapshots) && parsedScoped.scope === trafficScope(config)) {
+      return parsedScoped as TrafficHistory
+    }
+
+    // The 1.7 single-profile release stored one AK-scoped history object.
+    if (!config.id || config.id === "default") {
+      const legacy = Storage.get<TrafficHistory | string>(TRAFFIC_HISTORY_KEY)
+      const parsedLegacy = typeof legacy === "string" ? JSON.parse(legacy) : legacy
+      if (parsedLegacy?.version === 1 && Array.isArray(parsedLegacy.snapshots) && parsedLegacy.scope === legacyTrafficScope(config)) {
+        return { ...parsedLegacy, scope: trafficScope(config) } as TrafficHistory
+      }
+    }
   } catch {
     return null
   }
+  return null
 }
 
 export function recordTrafficSnapshot(config: AppConfig, totalGB: number, now = new Date()): DailyUsagePoint[] {
   const today = localDateKey(now)
   const month = today.slice(0, 7)
   const scope = trafficScope(config)
-  let history = loadTrafficHistory()
+  const historyKey = scopedStorageKey(TRAFFIC_HISTORY_KEY, config)
+  let history = loadTrafficHistory(config)
 
   if (history?.scope !== scope || history.month !== month) {
     history = { version: 1, scope, month, snapshots: [] }
@@ -76,7 +102,7 @@ export function recordTrafficSnapshot(config: AppConfig, totalGB: number, now = 
 
   history.snapshots = snapshots.slice(-32)
   try {
-    Storage.set("aliyun_cdt_daily_history_v2", JSON.stringify(history))
+    Storage.set(historyKey, JSON.stringify(history))
   } catch {
     // Continue without local history when storage is unavailable.
   }

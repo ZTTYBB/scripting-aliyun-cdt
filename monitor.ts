@@ -1,5 +1,6 @@
 import type { AppConfig } from "./config"
 import { configScope, localDateKey, recordTrafficSnapshot, type DailyUsagePoint } from "./traffic_history"
+import { scopedStorageKey } from "./account_profiles"
 
 export type ECSStatus = "Running" | "Stopped" | "Starting" | "Stopping" | "Unknown"
 export interface ECSInstanceRecord {
@@ -93,6 +94,7 @@ export async function fetchCoreSnapshot(config: AppConfig, now = new Date(), per
 
   if (persist) {
     try {
+      Storage.set(scopedStorageKey(SNAPSHOT_STORAGE_KEY, config), JSON.stringify(snapshot))
       Storage.set(SNAPSHOT_STORAGE_KEY, JSON.stringify(snapshot))
     } catch {
       // The live snapshot remains usable even when caching is unavailable.
@@ -114,7 +116,8 @@ type AliyunServiceType = import("./aliyun").AliyunService
 export function loadCachedSnapshot(config: AppConfig, allowStale = false): MonitorSnapshot | null {
   try {
     const expectedScope = configScope(config)
-    const raw = Storage.get<MonitorSnapshot | string | Record<string, unknown>>(SNAPSHOT_STORAGE_KEY)
+    const raw = Storage.get<MonitorSnapshot | string | Record<string, unknown>>(scopedStorageKey(SNAPSHOT_STORAGE_KEY, config))
+      ?? Storage.get<MonitorSnapshot | string | Record<string, unknown>>(SNAPSHOT_STORAGE_KEY)
     const value: unknown = typeof raw === "string" ? JSON.parse(raw) : raw
     if (!value || typeof value !== "object") return null
     const parsed = value as Partial<MonitorSnapshot> & { ecsStatus?: string; publicIp?: string }

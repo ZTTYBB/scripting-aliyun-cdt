@@ -3,6 +3,7 @@
  * 专为 iOS Scripting 环境设计，无需安装任何 npm 包或外部 SDK
  */
 import { AppConfig, DEFAULT_CONFIG } from "./config"
+import { bssEndpoint } from "./account_profiles"
 
 // ==================== 1. 纯 TS HMAC-SHA1 算法实现 ====================
 
@@ -310,7 +311,7 @@ async function queryAccountBillPages(
         Items?: { TotalCount?: number; Item?: Array<Record<string, unknown>> }
       }
     }>({
-      domain: "business.aliyuncs.com",
+      domain: bssEndpoint(config),
       action: "QueryAccountBill",
       version: "2017-12-14",
       method: "POST",
@@ -436,7 +437,7 @@ export class AliyunService {
         }
       }>(
         {
-          domain: "business.aliyuncs.com",
+          domain: bssEndpoint(this.config),
           action: "QueryAccountBalance",
           version: "2017-12-14",
           method: "POST"
@@ -494,7 +495,7 @@ export class AliyunService {
           }
         }>(
           {
-            domain: "business.aliyuncs.com",
+            domain: bssEndpoint(this.config),
             action: "QueryBillOverview",
             version: "2017-12-14",
             method: "POST",
