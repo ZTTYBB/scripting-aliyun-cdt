@@ -698,6 +698,8 @@ import {
   Navigation,
   Script,
   NavigationStack,
+  List,
+  Section,
   TabView,
   Tab,
   Chart,
@@ -973,7 +975,8 @@ function NativeSettingsView({
   onSave,
   onCancel,
   onDelete,
-  onAdd
+  onAdd,
+  isNewAccount = false
 }) {
   const [ak, setAk] = useState(currentConfig.accessKeyId);
   const [sk, setSk] = useState(currentConfig.accessKeySecret);
@@ -1118,58 +1121,58 @@ function NativeSettingsView({
     }
     if (confirmed) onDelete(accountId);
   };
-  return <ScrollView background="systemGroupedBackground" showsIndicators={false} safeAreaPadding={{ bottom: true }}>
-      <VStack alignment="leading" spacing={14} padding={{ horizontal: 16, top: 12, bottom: 30 }}>
-        <HStack alignment="center">
-          <Button title="返回" systemImage="chevron.left" action={onCancel} />
-          <Spacer />
-          <Text font="title2" bold>设置</Text>
-          <Spacer />
-          <Button title={saving ? "\u4FDD\u5B58\u4E2D" : "\u4FDD\u5B58"} systemImage="checkmark" disabled={saving} action={save} />
-        </HStack>
-        <Text font="caption1" foregroundStyle="secondaryLabel">凭据保存在 Scripting 本地存储中。手机端只读，不会执行 ECS 开关机。</Text>
-        <Button title="从剪贴板识别" systemImage="doc.on.clipboard" action={() => void smartPaste()} />
-
-        <VStack alignment="leading" spacing={12} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-          <Text font="headline" bold>账号</Text>
+  return <NavigationStack>
+      <List
+    navigationTitle={isNewAccount ? "\u6DFB\u52A0\u8D26\u53F7" : "\u8BBE\u7F6E"}
+    navigationBarTitleDisplayMode="large"
+    toolbar={{
+      topBarLeading: isNewAccount ? <Button title="取消" systemImage="xmark" action={onCancel} /> : void 0,
+      topBarTrailing: <Button title={saving ? "\u4FDD\u5B58\u4E2D" : "\u4FDD\u5B58"} systemImage="checkmark" disabled={saving} action={save} />
+    }}
+  >
+        <Section
+    header={<Text>账号</Text>}
+    footer={<Text>账号名称会显示在首页和小组件中；站点决定账单 API 区域。</Text>}
+  >
           <TextField title="账号名称" value={accountName} onChanged={setAccountName} prompt={site === "intl" ? "\u56FD\u5916" : "\u56FD\u5185"} />
-          <HStack alignment="center">
-            <VStack alignment="leading" spacing={3}>
-              <Text font="subheadline" bold>站点</Text>
-              <Text font="caption1" foregroundStyle="secondaryLabel">{siteLabel(site)} · {site === "intl" ? "\u65B0\u52A0\u5761\u8D26\u5355\u63A5\u53E3" : "\u4E2D\u56FD\u7AD9\u8D26\u5355\u63A5\u53E3"}</Text>
-            </VStack>
-            <Spacer />
-            <Button title="切换站点" systemImage="arrow.left.arrow.right" action={() => void selectSite()} />
-          </HStack>
+          <Button
+    title={`${siteLabel(site)} \xB7 ${site === "intl" ? "\u65B0\u52A0\u5761\u8D26\u5355\u63A5\u53E3" : "\u4E2D\u56FD\u7AD9\u8D26\u5355\u63A5\u53E3"}`}
+    systemImage="building.columns"
+    action={() => void selectSite()}
+  />
           {onDelete && accountId && loadAccountProfiles(DEFAULT_CONFIG2).some((profile) => profile.id === accountId) && <Button title="删除此账号" systemImage="trash" action={() => void deleteCurrentAccount()} />}
           {onAdd && <Button title="添加另一个账号" systemImage="person.crop.circle.badge.plus" action={onAdd} />}
-        </VStack>
+        </Section>
 
-        <VStack alignment="leading" spacing={12} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-          <Text font="headline" bold>阿里云访问凭据</Text>
+        <Section
+    header={<Text>访问凭据</Text>}
+    footer={<Text>AccessKey 仅用于本机只读查询，保存在 Scripting 本地存储中。</Text>}
+  >
           <TextField title="AccessKey ID" value={ak} onChanged={setAk} prompt="输入 AccessKey ID" />
           <SecureField title="AccessKey Secret" value={sk} onChanged={setSk} prompt="输入 AccessKey Secret" />
-        </VStack>
+          <Button title="从剪贴板识别" systemImage="doc.on.clipboard" action={() => void smartPaste()} />
+        </Section>
 
-        <VStack alignment="leading" spacing={12} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-          <Text font="headline" bold>目标实例</Text>
+        <Section
+    header={<Text>目标实例</Text>}
+    footer={<Text>确保 Region ID 与 ECS 实例所在地域一致。</Text>}
+  >
           <TextField title="Region ID" value={region} onChanged={setRegion} prompt="cn-hongkong" />
           <TextField title="ECS 实例 ID" value={instanceId} onChanged={setInstanceId} prompt="i-xxxxxxxx" />
-        </VStack>
+        </Section>
 
-        <VStack alignment="leading" spacing={12} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
-          <Text font="headline" bold>用量参考</Text>
+        <Section
+    header={<Text>用量参考</Text>}
+    footer={<Text>VPS 参考线只用于本机展示，不会同步或控制 ECS。</Text>}
+  >
           <TextField title="月流量额度 / GB" value={quota} onChanged={setQuota} prompt="200" />
           <TextField title="VPS 参考线 / GB" value={cutoff} onChanged={setCutoff} prompt="195" />
-          <Text font="caption2" foregroundStyle="secondaryLabel">参考线仅影响手机显示，不会发送到 VPS。</Text>
-        </VStack>
-
-        {message && <Text font="caption1" foregroundStyle="systemRed">{message}</Text>}
-        {testResult && <Text font="caption1" foregroundStyle="systemGreen">{testResult}</Text>}
-        <Button title={testing ? "\u6B63\u5728\u6D4B\u8BD5\u2026" : "\u6D4B\u8BD5\u8FDE\u63A5"} systemImage="antenna.radiowaves.left.and.right" disabled={testing} action={() => void testConnection()} />
-        <Button title={saving ? "\u4FDD\u5B58\u4E2D\u2026" : "\u4FDD\u5B58\u8BBE\u7F6E"} systemImage="checkmark.circle.fill" disabled={saving} action={save} />
-      </VStack>
-    </ScrollView>;
+          <Button title={testing ? "\u6B63\u5728\u6D4B\u8BD5\u2026" : "\u6D4B\u8BD5\u8FDE\u63A5"} systemImage="antenna.radiowaves.left.and.right" disabled={testing} action={() => void testConnection()} />
+          {message && <Text foregroundStyle="systemRed">{message}</Text>}
+          {testResult && <Text foregroundStyle="systemGreen">{testResult}</Text>}
+        </Section>
+      </List>
+    </NavigationStack>;
 }
 function DailyTrafficChart({ points }) {
   const segments = [];
@@ -1417,7 +1420,7 @@ function AppDashboard() {
                 <Text font="largeTitle" bold>概览</Text>
                 <Spacer />
                 <Button action={() => void handleSwitchAccount()} buttonStyle="plain" accessibilityLabel="切换阿里云账号">
-                  <HStack spacing={5} padding={{ horizontal: 10, vertical: 7 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "capsule" }} alignment="center">
+                  <HStack spacing={5} padding={{ horizontal: 10, vertical: 7 }} background="secondarySystemGroupedBackground" clipShape={{ type: "capsule" }} alignment="center">
                     <Image systemName={accounts.length > 1 ? "person.2.fill" : "person.crop.circle.fill"} font={12} foregroundStyle="systemBlue" />
                     <Text font="caption1" bold foregroundStyle="label" lineLimit={1} minScaleFactor={0.75} frame={{ maxWidth: 82 }}>{accountDisplayName(config, Math.max(0, accounts.findIndex((item) => item.id === config.id)))}</Text>
                     <Image systemName="chevron.down" font={8} foregroundStyle="secondaryLabel" />
@@ -1432,7 +1435,7 @@ function AppDashboard() {
 
             {error && <Text font="caption1" foregroundStyle="systemRed">{error}</Text>}
 
-            <VStack alignment="leading" spacing={14} padding={{ horizontal: 20, vertical: 18 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }} shadow={{ color: "rgba(0, 0, 0, 0.05)", radius: 10, x: 0, y: 3 }}>
+            <VStack alignment="leading" spacing={14} padding={{ horizontal: 20, vertical: 18 }} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 24, style: "continuous" }} shadow={{ color: "rgba(0, 0, 0, 0.05)", radius: 10, x: 0, y: 3 }}>
               <HStack alignment="center" spacing={8}>
                 <Text font="subheadline" foregroundStyle="secondaryLabel">{snapshot?.cutoffRemainingGB !== void 0 && snapshot.cutoffRemainingGB < 0 ? "\u5DF2\u8D85\u51FA\u53C2\u8003\u7EBF" : "\u8DDD\u53C2\u8003\u7EBF\u5269\u4F59"}</Text>
                 <Spacer />
@@ -1475,7 +1478,7 @@ function AppDashboard() {
               <Spacer />
               <Text font="caption1" foregroundStyle="secondaryLabel">{config.regionId}</Text>
             </HStack>
-            <VStack spacing={0} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+            <VStack spacing={0} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
               <HStack padding={{ horizontal: 14, vertical: 11 }} spacing={10} alignment="center">
                 <Image systemName="server.rack" font={19} foregroundStyle="systemBlue" />
                 <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
@@ -1499,7 +1502,7 @@ function AppDashboard() {
             </VStack>
 
             <Button action={() => selection.setValue(1)} buttonStyle="plain" accessibilityLabel="查看账户费用与账单" frame={{ maxWidth: Infinity }}>
-              <HStack alignment="center" spacing={0} padding={{ horizontal: 16, vertical: 14 }} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+              <HStack alignment="center" spacing={0} padding={{ horizontal: 16, vertical: 14 }} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
                 <VStack alignment="leading" spacing={4} frame={{ maxWidth: Infinity }}>
                   <Text font="caption2" foregroundStyle="secondaryLabel">本月应付</Text>
                   <Text font="title2" bold monospacedDigit>{finance?.bill ? formatCurrency(finance.bill.paymentAmount, finance.bill.currency, privacy) : financeLoading ? "\u8BFB\u53D6\u4E2D\u2026" : "\u67E5\u770B\u8D26\u5355"}</Text>
@@ -1518,7 +1521,7 @@ function AppDashboard() {
               <Spacer />
               <Text font="caption2" foregroundStyle="secondaryLabel">快照估算</Text>
             </HStack>
-            <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+            <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
               <HStack alignment="center" spacing={0}>
                 <VStack alignment="leading" spacing={3} frame={{ maxWidth: Infinity }}>
                   <Text font="caption2" foregroundStyle="secondaryLabel">今日估算</Text>
@@ -1550,29 +1553,29 @@ function AppDashboard() {
               <Button title={financeLoading ? "\u8BFB\u53D6\u4E2D" : "\u5237\u65B0\u8D26\u5355"} systemImage="arrow.clockwise" disabled={financeLoading || !snapshot} action={() => void loadFinance(config, snapshot)} />
             </HStack>
             {financeError && <Text font="caption1" foregroundStyle="systemOrange">{financeError}</Text>}
-            {finance?.balance && <VStack alignment="leading" spacing={8} padding={18} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
+            {finance?.balance && <VStack alignment="leading" spacing={8} padding={18} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
                 <Text font="caption1" foregroundStyle="secondaryLabel">可用现金余额</Text>
                 <Text font="largeTitle" bold>{formatCurrency(finance.balance.availableCashAmount, finance.balance.currency, privacy)}</Text>
                 <Text font="caption1" foregroundStyle={finance.balance.status === "arrears" ? "systemRed" : finance.balance.status === "low" ? "systemOrange" : "systemGreen"}>
                   {finance.balance.status === "arrears" ? "\u73B0\u91D1\u4F59\u989D\u4E0D\u8DB3" : finance.balance.status === "low" ? "\u4F59\u989D\u504F\u4F4E" : "\u8D44\u91D1\u72B6\u6001\u6B63\u5E38"}
                 </Text>
               </VStack>}
-            {finance?.bill ? <VStack alignment="leading" spacing={12} padding={18} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
+            {finance?.bill ? <VStack alignment="leading" spacing={12} padding={18} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
                 <HStack alignment="center"><VStack alignment="leading" spacing={3}><Text font="caption1" foregroundStyle="secondaryLabel">当月应付 · 查询结果</Text><Text font="largeTitle" bold>{formatCurrency(finance.bill.paymentAmount, finance.bill.currency, privacy)}</Text></VStack><Spacer /><Button title={privacy ? "\u663E\u793A\u91D1\u989D" : "\u9690\u85CF\u91D1\u989D"} systemImage={privacy ? "eye" : "eye.slash"} action={togglePrivacy} /></HStack>
                 <Divider />
                 <HStack><Text font="subheadline">ECS</Text><Spacer /><Text font="subheadline" bold>{formatCurrency(finance.bill.ecsAmount, finance.bill.currency, privacy)}</Text></HStack>
                 <HStack><Text font="subheadline">EIP</Text><Spacer /><Text font="subheadline" bold>{formatCurrency(finance.bill.eipAmount, finance.bill.currency, privacy)}</Text></HStack>
                 <HStack><Text font="subheadline">CDT</Text><Spacer /><Text font="subheadline" bold>{formatCurrency(finance.bill.cdtAmount, finance.bill.currency, privacy)}</Text></HStack>
                 <Text font="caption2" foregroundStyle="secondaryLabel">当前月账单可能延迟，作为参考，不代表最终结算金额。</Text>
-              </VStack> : <VStack alignment="leading" spacing={8} padding={18} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
+              </VStack> : <VStack alignment="leading" spacing={8} padding={18} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 20, style: "continuous" }}>
                 <Text font="headline" bold>{financeLoading ? "\u6B63\u5728\u8BFB\u53D6\u8D26\u5355" : "\u8D26\u5355\u6682\u4E0D\u53EF\u7528"}</Text>
                 <Text font="caption1" foregroundStyle="secondaryLabel">{financeLoading ? "\u6D41\u91CF\u548C\u5B9E\u4F8B\u72B6\u6001\u5DF2\u5148\u884C\u66F4\u65B0\u3002" : "\u8D26\u5355\u8BFB\u53D6\u5931\u8D25\u6216\u6743\u9650\u672A\u5F00\u653E\u3002\u6B64\u72B6\u6001\u4E0D\u4F1A\u663E\u793A\u4E3A\u96F6\u8D39\u7528\u3002"}</Text>
               </VStack>}
-            {finance?.bill?.ecsDailyList && <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+            {finance?.bill?.ecsDailyList && <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
                 <Text font="headline" bold>最近 7 日 ECS</Text>
                 {finance.bill.ecsDailyList.map((item) => <HStack key={item.date} alignment="center"><Text font="subheadline">{item.date}{item.isToday ? " \xB7 \u4ECA\u5929" : ""}</Text><Spacer /><Text font="subheadline" foregroundStyle={item.available === false ? "systemOrange" : "secondaryLabel"}>{item.available === false ? "\u6682\u4E0D\u53EF\u7528" : item.settled ? `${finance.bill?.currency} ${privacy ? "\u2022\u2022\u2022\u2022" : item.amount}` : item.isToday ? "\u5F85\u51FA\u8D26" : "\u65E0\u8D39\u7528"}</Text></HStack>)}
               </VStack>}
-            {finance?.bill?.eipDailyList && <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" border={{ style: "separator", width: 0.75 }} clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
+            {finance?.bill?.eipDailyList && <VStack alignment="leading" spacing={10} padding={16} background="secondarySystemGroupedBackground" clipShape={{ type: "rect", cornerRadius: 18, style: "continuous" }}>
                 <Text font="headline" bold>最近 7 日 EIP</Text>
                 {finance.bill.eipDailyList.map((item) => <HStack key={item.date} alignment="center"><Text font="subheadline">{item.date}{item.isToday ? " \xB7 \u4ECA\u5929" : ""}</Text><Spacer /><Text font="subheadline" foregroundStyle={item.available === false ? "systemOrange" : "secondaryLabel"}>{item.available === false ? "\u6682\u4E0D\u53EF\u7528" : item.settled ? `${finance.bill?.currency} ${privacy ? "\u2022\u2022\u2022\u2022" : item.amount}` : item.isToday ? "\u5F85\u51FA\u8D26" : "\u65E0\u8D39\u7528"}</Text></HStack>)}
               </VStack>}
@@ -1584,6 +1587,7 @@ function AppDashboard() {
         <NativeSettingsView
     key={editingConfig?.id || config.id || "default"}
     currentConfig={editingConfig || config}
+    isNewAccount={Boolean(editingConfig)}
     onSave={(next) => {
       const profile = {
         ...normalizeConfig(next),
